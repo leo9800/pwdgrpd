@@ -1,5 +1,5 @@
 from functools import cached_property
-from typing import Dict, List, Self, Tuple
+from typing import Dict, List, Self
 from pydantic import BaseModel, Field, computed_field
 
 

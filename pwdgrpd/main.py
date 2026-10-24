@@ -25,7 +25,7 @@ async def lifespan(app: FastAPI):
 	del(db)
 
 app = FastAPI(title='pwdgrpd', description='RESTful passwd & group server (pwd-grp-daemon)', lifespan=lifespan)
-ret_type = Annotated[Literal['json', 'raw'], Query(name='type')]
+ret_type = Annotated[Literal['json', 'raw'], Query(alias='type')]
 
 @app.get('/getpwall', summary='Get all passwd entries', response_model=List[PwdEntry] | str)
 async def getpwall(t: ret_type = 'json') -> List[PwdEntry] | PlainTextResponse:

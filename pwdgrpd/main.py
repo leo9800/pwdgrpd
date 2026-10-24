@@ -6,21 +6,19 @@ from aiofiles import open
 import uvicorn
 
 from pwdgrpd.models import GrpEntry, PwdEntry, PwdGrpDatabase
-from pwdgrpd.conf import config
+from pwdgrpd.conf import JsonSourceConfig, RawSourceConfig, config
+
 
 db: PwdGrpDatabase
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
 	global db
-	match config.source:
-		case 'json':
-			assert config.json_file is not None  # makes pyright happy ...
-			async with open(config.json_file, 'r', encoding='utf-8') as f: db = PwdGrpDatabase.model_validate_json(await f.readall())
-		case 'raw':
-			assert config.passwd_file is not None and config.group_file is not None  # makes pyright happy ...
-			db = PwdGrpDatabase.from_passwd_group(config.passwd_file, config.group_file)
-	assert db is not None
+	if isinstance(config.source, JsonSourceConfig):
+		async with open(config.source.file, 'r', encoding='utf-8') as f:
+			db = PwdGrpDatabase.model_validate_json(await f.readall())
+	if isinstance(config.source, RawSourceConfig):
+		db = PwdGrpDatabase.from_passwd_group(config.source.passwd_file, config.source.group_file)
 	yield
 	del(db)
 

@@ -1,9 +1,8 @@
-from functools import cached_property
-
 import aiosqlite
 import asyncpg
+from functools import cached_property
+from pwdgrpd.models import GrpEntry, GrpRef, PwdEntry
 from pydantic import BaseModel, computed_field
-from pwdgrpd.models import GrpEntry, PwdEntry
 from typing import Any, Dict, List, Mapping, Protocol, Self
 
 
@@ -18,17 +17,24 @@ class Database(Protocol):
 	async def getgrgid(self, gid: int) -> GrpEntry: ...
 	async def getpwall(self) -> List[PwdEntry]: ...
 	async def getgrall(self) -> List[GrpEntry]: ...
-	async def initgroups(self, nam: str) -> List[GrpEntry]: ...
+	async def initgroups(self, nam: str) -> List[GrpRef]: ...
 	async def close(self) -> None: ...
 
 class SqlDriver(Protocol):
 	placeholder: str
+	group_members: str
 	async def fetch1(self, q: str, *args: Any) -> Row | None: ...
 	async def fetchn(self, q: str, *args: Any) -> List[Row]: ...
 	async def close(self) -> None: ...
 
 class PostgresDriver(SqlDriver):
 	placeholder = '$1'
+	group_members = f'''
+COALESCE(
+	ARRAY_AGG(u.name ORDER BY m.uid) FILTER (WHERE u.uid IS NOT NULL),
+	ARRAY[]::TEXT
+)
+	'''
 
 	def __init__(self, pool: asyncpg.Pool):
 		self.pool = pool
@@ -49,6 +55,9 @@ class PostgresDriver(SqlDriver):
 
 class SqliteDriver(SqlDriver):
 	placeholder = '?'
+	group_members = f'''
+json_group_array(u.name ORDER BY m.uid) FILTER (WHERE u.uid IS NOT NULL)
+	'''
 
 	def __init__(self, conn: aiosqlite.Connection) -> None:
 		self.conn = conn
@@ -114,23 +123,26 @@ class FileDatabase(Database, BaseModel):
 	async def getgrall(self) -> List[GrpEntry]:
 		return self.grp
 
-	async def initgroups(self, nam: str) -> List[GrpEntry]:
+	async def initgroups(self, nam: str) -> List[GrpRef]:
 		if nam not in self.member_of:
 			raise EntryNotFound
 		return self.member_of[nam]
 
 	@computed_field
 	@cached_property
-	def member_of(self) -> Dict[str, List[GrpEntry]]:
+	def member_of(self) -> Dict[str, List[GrpRef]]:
 		d = {i.pw_name: [] for i in self.pwd}
 		for i in self.grp:
 			for j in i.gr_mem:
-				d[j].append(i)
+				d[j].append(GrpRef.model_validate(i))
 		return d
 
 class SqlDatabase(Database):
-	PW_SELECT = '''
--- sql
+	def __init__(self, driver: SqlDriver):
+		self.driver = driver
+
+	async def getpwnam(self, nam: str) -> PwdEntry:
+		r = await self.driver.fetch1(f'''
 SELECT
 	name AS pw_name,
 	passwd AS pw_passwd,
@@ -140,38 +152,103 @@ SELECT
 	dir AS pw_dir,
 	shell AS pw_shell
 FROM users
-'''
-
-	def __init__(self, driver: SqlDriver):
-		self.driver = driver
-
-	async def getpwnam(self, nam: str) -> PwdEntry:
-		r = await self.driver.fetch1(f'{self.PW_SELECT} WHERE name = {self.driver.placeholder}', nam)
+WHERE name = {self.driver.placeholder}
+		''', nam)
 		if r is None:
 			raise EntryNotFound
 		return PwdEntry.model_validate(r)
 
 	async def getpwuid(self, uid: int) -> PwdEntry:
-		r = await self.driver.fetch1(f'{self.PW_SELECT} WHERE uid = {self.driver.placeholder}', uid)
+		r = await self.driver.fetch1(f'''
+SELECT
+	name AS pw_name,
+	passwd AS pw_passwd,
+	uid AS pw_uid,
+	gid AS pw_gid,
+	gecos AS pw_gecos,
+	dir AS pw_dir,
+	shell AS pw_shell
+FROM users
+WHERE uid = {self.driver.placeholder}
+		''', uid)
 		if r is None:
 			raise EntryNotFound
 		return PwdEntry.model_validate(r)
 
 	async def getgrnam(self, nam: str) -> GrpEntry:
-		raise NotImplementedError
+		r = await self.driver.fetch1(f'''
+SELECT
+	g.name AS gr_name,
+	g.passwd AS gr_passwd,
+	g.gid AS gr_gid,
+	{self.driver.group_members} AS gr_mem,
+FROM groups AS g
+LEFT JOIN membership AS m ON g.gid=m.gid
+LEFT JOIN users AS u ON m.uid=u.uid
+WHERE g.name = {self.driver.placeholder}
+GROUP BY g.gid, g.name, g.passwd
+		''', nam)
+		if r is None:
+			raise EntryNotFound
+		return GrpEntry.model_validate(r)
 
 	async def getgrgid(self, gid: int) -> GrpEntry:
-		raise NotImplementedError
+		r = await self.driver.fetch1(f'''
+SELECT
+	g.name AS gr_name,
+	g.passwd AS gr_passwd,
+	g.gid AS gr_gid,
+	{self.driver.group_members} AS gr_mem,
+FROM groups AS g
+LEFT JOIN membership AS m ON g.gid=m.gid
+LEFT JOIN users AS u ON m.uid=u.uid
+WHERE g.gid = {self.driver.placeholder}
+GROUP BY g.gid, g.name, g.passwd
+		''', gid)
+		if r is None:
+			raise EntryNotFound
+		return GrpEntry.model_validate(r)
 
 	async def getpwall(self) -> List[PwdEntry]:
-		r = await self.driver.fetchn(f'{self.PW_SELECT} ORDER BY uid ASC')
+		r = await self.driver.fetchn('''
+SELECT
+	name AS pw_name,
+	passwd AS pw_passwd,
+	uid AS pw_uid,
+	gid AS pw_gid,
+	gecos AS pw_gecos,
+	dir AS pw_dir,
+	shell AS pw_shell
+FROM users
+ORDER BY uid ASC
+		''')
 		return [PwdEntry.model_validate(i) for i in r]
 
 	async def getgrall(self) -> List[GrpEntry]:
-		raise NotImplementedError
+		r = await self.driver.fetchn(f'''
+SELECT
+	g.name AS gr_name,
+	g.passwd AS gr_passwd,
+	g.gid AS gr_gid,
+	{self.driver.group_members} AS gr_mem,
+FROM groups AS g
+LEFT JOIN membership AS m ON g.gid=m.gid
+LEFT JOIN users AS u ON m.uid=u.uid
+GROUP BY g.gid, g.name, g.passwd
+ORDER BY g.gid ASC
+		''')
+		return [GrpEntry.model_validate(i) for i in r]
 
-	async def initgroups(self, nam: str) -> List[GrpEntry]:
-		raise NotImplementedError
+	async def initgroups(self, nam: str) -> List[GrpRef]:
+		r = await self.driver.fetchn(f'''
+SELECT g.name AS gr_name, g.gid AS gr_gid
+FROM users AS u
+LEFT JOIN membership AS m ON u.uid=m.uid
+LEFT JOIN groups AS g ON m.gid=g.gid
+WHERE u.name = {self.driver.placeholder}
+ORDER BY g.gid
+		''', nam)
+		return [GrpRef.model_validate(i) for i in r]
 
 	async def close(self) -> None:
 		await self.driver.close()

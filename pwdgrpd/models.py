@@ -1,6 +1,5 @@
-from functools import cached_property
+from pydantic import BaseModel, Field
 from typing import Dict, List, Self
-from pydantic import BaseModel, Field, computed_field
 
 
 class PwdEntry(BaseModel):
@@ -48,3 +47,7 @@ class GrpEntry(BaseModel):
 
 	def to_group(self) -> str:
 		return f'{self.gr_name}:{self.gr_passwd}:{self.gr_gid}:{','.join(self.gr_mem)}'
+
+class GrpRef(BaseModel):
+	gr_name: str
+	gr_gid: int = Field(ge=0)

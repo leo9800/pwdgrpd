@@ -1,13 +1,12 @@
+import uvicorn
+from aiofiles import open
 from contextlib import asynccontextmanager
-from typing import Annotated, List, Literal
 from fastapi import FastAPI, HTTPException, Path, Query, status
 from fastapi.responses import PlainTextResponse
-from aiofiles import open
-import uvicorn
-
+from pwdgrpd.conf import JsonSourceConfig, PostgresSourceConfig, RawSourceConfig, SqliteSourceConfig, config
 from pwdgrpd.database import Database, EntryNotFound, FileDatabase, PostgresDriver, SqlDatabase, SqliteDriver
 from pwdgrpd.models import GrpEntry, PwdEntry
-from pwdgrpd.conf import JsonSourceConfig, PostgresSourceConfig, RawSourceConfig, SqliteSourceConfig, config
+from typing import Annotated, List, Literal
 
 
 db: Database

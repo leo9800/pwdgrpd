@@ -3,14 +3,14 @@ import asyncpg
 from functools import cached_property
 from pwdgrpd.models import GrpEntry, GrpRef, PwdEntry
 from pydantic import BaseModel, computed_field
-from typing import Any, Dict, List, Mapping, Protocol, Self
+from typing import Any, Dict, List, Mapping, Self
 
 
 type Row = Mapping[str, Any]
 
 class EntryNotFound(LookupError): pass
 
-class Database(Protocol):
+class Database:
 	async def getpwnam(self, nam: str) -> PwdEntry: ...
 	async def getpwuid(self, uid: int) -> PwdEntry: ...
 	async def getgrnam(self, nam: str) -> GrpEntry: ...
@@ -20,7 +20,7 @@ class Database(Protocol):
 	async def initgroups(self, nam: str) -> List[GrpRef]: ...
 	async def close(self) -> None: ...
 
-class SqlDriver(Protocol):
+class SqlDriver:
 	placeholder: str
 	group_members: str
 	async def fetch1(self, q: str, *args: Any) -> Row | None: ...
@@ -134,7 +134,7 @@ class FileDatabase(Database, BaseModel):
 		d = {i.pw_name: [] for i in self.pwd}
 		for i in self.grp:
 			for j in i.gr_mem:
-				d[j].append(GrpRef.model_validate(i))
+				d[j].append(GrpRef.model_validate(i, from_attributes=True))
 		return d
 
 class SqlDatabase(Database):

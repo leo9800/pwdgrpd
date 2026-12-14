@@ -1,3 +1,5 @@
+import json
+
 import aiosqlite
 import asyncpg
 from functools import cached_property
@@ -72,14 +74,21 @@ json_group_array(u.name ORDER BY m.uid) FILTER (WHERE u.uid IS NOT NULL)
 	async def fetch1(self, q: str, *args: Any) -> Row | None:
 		async with self.conn.execute(q, args) as c:
 			r = await c.fetchone()
-			return dict(r) if r is not None else None
+			return self._decode_row(r) if r is not None else None
 
 	async def fetchn(self, q: str, *args: Any) -> List[Row]:
 		async with self.conn.execute(q, args) as c:
-			return [dict(r) for r in await c.fetchall()]
+			return[self._decode_row(r) for r in await c.fetchall()]
 
 	async def close(self) -> None:
 		await self.conn.close()
+
+	@staticmethod
+	def _decode_row(row) -> Row:
+		r = dict(row)
+		if 'gr_mem' in r:
+			r['gr_mem'] = json.loads(r['gr_mem'])
+		return r
 
 class FileDatabase(Database, BaseModel):
 	pwd: List[PwdEntry]
@@ -181,7 +190,7 @@ SELECT
 	g.name AS gr_name,
 	g.passwd AS gr_passwd,
 	g.gid AS gr_gid,
-	{self.driver.group_members} AS gr_mem,
+	{self.driver.group_members} AS gr_mem
 FROM groups AS g
 LEFT JOIN membership AS m ON g.gid=m.gid
 LEFT JOIN users AS u ON m.uid=u.uid
@@ -198,7 +207,7 @@ SELECT
 	g.name AS gr_name,
 	g.passwd AS gr_passwd,
 	g.gid AS gr_gid,
-	{self.driver.group_members} AS gr_mem,
+	{self.driver.group_members} AS gr_mem
 FROM groups AS g
 LEFT JOIN membership AS m ON g.gid=m.gid
 LEFT JOIN users AS u ON m.uid=u.uid
@@ -230,7 +239,7 @@ SELECT
 	g.name AS gr_name,
 	g.passwd AS gr_passwd,
 	g.gid AS gr_gid,
-	{self.driver.group_members} AS gr_mem,
+	{self.driver.group_members} AS gr_mem
 FROM groups AS g
 LEFT JOIN membership AS m ON g.gid=m.gid
 LEFT JOIN users AS u ON m.uid=u.uid
@@ -240,6 +249,8 @@ ORDER BY g.gid ASC
 		return [GrpEntry.model_validate(i) for i in r]
 
 	async def initgroups(self, nam: str) -> List[GrpRef]:
+		if await self.driver.fetch1(f'SELECT 1 FROM users AS u where u.name = {self.driver.placeholder}', nam) is None:
+			raise EntryNotFound
 		r = await self.driver.fetchn(f'''
 SELECT g.name AS gr_name, g.gid AS gr_gid
 FROM users AS u

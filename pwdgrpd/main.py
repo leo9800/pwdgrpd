@@ -1,6 +1,7 @@
 import uvicorn
 from aiofiles import open
 from contextlib import asynccontextmanager
+from importlib.metadata import PackageNotFoundError, version
 from fastapi import FastAPI, HTTPException, Path, Query, status
 from fastapi.responses import PlainTextResponse
 from pwdgrpd.conf import JsonSourceConfig, PostgresSourceConfig, RawSourceConfig, SqliteSourceConfig, config
@@ -10,6 +11,8 @@ from typing import Annotated, List, Literal
 
 
 db: Database
+try: app_version = version('pwdgrpd')
+except PackageNotFoundError: app_version = '0.0.0-dev'
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -26,7 +29,7 @@ async def lifespan(app: FastAPI):
 	yield
 	del(db)
 
-app = FastAPI(title='pwdgrpd', description='RESTful passwd & group server (pwd-grp-daemon)', lifespan=lifespan)
+app = FastAPI(title='pwdgrpd', description='RESTful passwd & group server (pwd-grp-daemon)', lifespan=lifespan, version=app_version)
 ret_type = Annotated[Literal['json', 'raw'], Query()]
 
 @app.get('/getpwall', summary='Get all passwd entries', response_model=List[PwdEntry] | str)

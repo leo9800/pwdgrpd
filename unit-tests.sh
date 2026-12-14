@@ -9,6 +9,7 @@
 	PYTHONPATH=fsh/:tests/ pytest \
 		--cov-report html:coverage/ \
 		--cov=pwdgrpd.models \
+		--cov=pwdgrpd.database \
 		./tests/;
 	rm /tmp/pwdgrpd-test -rf
 }

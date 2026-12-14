@@ -32,7 +32,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-test = ["pytest", "pytest-cov", "httpx"]
+test = ["pytest", "pytest-asyncio", "pytest-cov", "httpx"]
 
 [project.urls]
 Documentation = "https://github.com/leo9800/pwdgrpd#readme"

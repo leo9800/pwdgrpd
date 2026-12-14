@@ -15,6 +15,14 @@ class RawSourceConfig(SourceConfig):
 	passwd_file: str = Field(...)
 	group_file: str = Field(...)
 
+class SqliteSourceConfig(SourceConfig):
+	type: Literal['sqlite']
+	file: str = Field(...)
+
+class PostgresSourceConfig(SourceConfig):
+	type: Literal['postgres']
+	dsn: str = Field(...)
+
 Source = Annotated[reduce(or_, SourceConfig.__subclasses__()), Field(discriminator='type')]
 
 class Config(BaseSettings):

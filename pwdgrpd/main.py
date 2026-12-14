@@ -5,20 +5,25 @@ from fastapi.responses import PlainTextResponse
 from aiofiles import open
 import uvicorn
 
-from pwdgrpd.models import GrpEntry, PwdEntry, PwdGrpDatabase
-from pwdgrpd.conf import JsonSourceConfig, RawSourceConfig, config
+from pwdgrpd.database import Database, EntryNotFound, FileDatabase, PostgresDriver, SqlDatabase, SqliteDriver
+from pwdgrpd.models import GrpEntry, PwdEntry
+from pwdgrpd.conf import JsonSourceConfig, PostgresSourceConfig, RawSourceConfig, SqliteSourceConfig, config
 
 
-db: PwdGrpDatabase
+db: Database
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
 	global db
 	if isinstance(config.source, JsonSourceConfig):
 		async with open(config.source.file, 'r', encoding='utf-8') as f:
-			db = PwdGrpDatabase.model_validate_json(await f.readall())
+			db = FileDatabase.model_validate_json(await f.read())
 	if isinstance(config.source, RawSourceConfig):
-		db = PwdGrpDatabase.from_passwd_group(config.source.passwd_file, config.source.group_file)
+		db = FileDatabase.from_passwd_group(config.source.passwd_file, config.source.group_file)
+	if isinstance(config.source, SqliteSourceConfig):
+		db = SqlDatabase(await SqliteDriver.connect(config.source.file))
+	if isinstance(config.source, PostgresSourceConfig):
+		db = SqlDatabase(await PostgresDriver.connect(config.source.dsn))
 	yield
 	del(db)
 
@@ -28,38 +33,44 @@ ret_type = Annotated[Literal['json', 'raw'], Query()]
 @app.get('/getpwall', summary='Get all passwd entries', response_model=List[PwdEntry] | str)
 async def getpwall(t: ret_type = 'json') -> List[PwdEntry] | PlainTextResponse:
 	if not config.allow_enumeration: raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail='enumerating is not allowed on this server')
-	return PlainTextResponse(db.to_passwd()) if t == 'raw' else db.getpwall()
+	r = await db.getpwall()
+	return PlainTextResponse('\n'.join([i.to_passwd() for i in r])) if t == 'raw' else r
 
 @app.get('/getpwnam/{name}', summary='Get passwd entry by name', response_model=PwdEntry | str)
 async def getpwnam(name: Annotated[str, Path()], t: ret_type = 'json') -> PwdEntry | PlainTextResponse:
-	try: return PlainTextResponse(db.getpwnam(name).to_passwd()) if t == 'raw' else db.getpwnam(name)
-	except Exception as e: raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+	try: r = await db.getpwnam(name)
+	except EntryNotFound: raise HTTPException(status.HTTP_404_NOT_FOUND, f'no user named {name} found')
+	else: return PlainTextResponse(r.to_passwd()) if t == 'raw' else r
 
 @app.get('/getpwuid/{uid}', summary='Get passwd entry by uid', response_model=PwdEntry | str)
 async def getpwuid(uid: Annotated[int, Path()], t: ret_type = 'json') -> PwdEntry | PlainTextResponse:
-	try: return PlainTextResponse(db.getpwuid(uid).to_passwd()) if t == 'raw' else db.getpwuid(uid)
-	except Exception as e: raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+	try: r = await db.getpwuid(uid)
+	except EntryNotFound: raise HTTPException(status.HTTP_404_NOT_FOUND, f'no user with uid {uid} found')
+	else: return PlainTextResponse(r.to_passwd()) if t == 'raw' else r
 
 @app.get('/getgrall', summary='Get all group entries', response_model=List[GrpEntry] | str)
 async def getgrall(t: ret_type = 'json') -> List[GrpEntry] | PlainTextResponse:
 	if not config.allow_enumeration: raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail='enumerating is not allowed on this server')
-	return PlainTextResponse(db.to_group()) if t == 'raw' else db.getgrall()
+	r = await db.getgrall()
+	return PlainTextResponse('\n'.join([i.to_group() for i in r])) if t == 'raw' else r
 
 @app.get('/getgrnam/{name}', summary='Get group entry by name', response_model=GrpEntry | str)
 async def getgrnam(name: Annotated[str, Path()], t: ret_type = 'json') -> GrpEntry | PlainTextResponse:
-	try: return PlainTextResponse(db.getgrnam(name).to_group()) if t == 'raw' else db.getgrnam(name)
-	except Exception as e: raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+	try: r = await db.getgrnam(name)
+	except EntryNotFound: raise HTTPException(status.HTTP_404_NOT_FOUND, f'no group named {name} found')
+	else: return PlainTextResponse(r.to_group()) if t == 'raw' else r
 
 @app.get('/getgrgid/{gid}', summary='Get group entry by gid', response_model=GrpEntry | str)
 async def getgrgid(gid: Annotated[int, Path()], t: ret_type = 'json') -> GrpEntry | PlainTextResponse:
-	try: return PlainTextResponse(db.getgrgid(gid).to_group()) if t == 'raw' else db.getgrgid(gid)
-	except Exception as e: raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+	try: r = await db.getgrgid(gid)
+	except EntryNotFound: raise HTTPException(status.HTTP_404_NOT_FOUND, f'no group with gid {gid} found')
+	else: return PlainTextResponse(r.to_group()) if t == 'raw' else r
 
 @app.get('/initgroups/{name}', summary='Get additional groups names by user name', response_model=List[int] | List[str] | str)
 async def initgroups(name: Annotated[str, Path()], t: ret_type = 'json', b: Annotated[Literal['nam', 'gid'], Query()] = 'nam') -> List[int] | List[str] | PlainTextResponse:
 	try:
-		l = [i.gr_name for i in db.initgroups(name)] if b == 'nam' else [i.gr_gid for i in db.initgroups(name)]
-		return PlainTextResponse(','.join([str(i) for i in l])) if t == 'raw' else l
+		r = [i.gr_name for i in await db.initgroups(name)] if b == 'nam' else [i.gr_gid for i in await db.initgroups(name)]
+		return PlainTextResponse(','.join([str(i) for i in r])) if t == 'raw' else r
 	except Exception as e: raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
 
 def run():

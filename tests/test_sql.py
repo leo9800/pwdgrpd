@@ -62,12 +62,12 @@ class TestSql(object):
 		assert set([i.gr_name for i in g]) == set(['alice', 'bob', 'malloy', 'eve', 'foo', 'bar', 'boo'])
 
 	async def test_initgroups(self):
-		m = await self.sqlite_db.initgroups('alice')
+		m = await self.sqlite_db.getgrouplist('alice')
 		assert set([i.gr_name for i in m]) == set(['foo', 'boo'])
 
 	async def test_initgroups_nonexist(self):
 		with pytest.raises(EntryNotFound):
-			await self.sqlite_db.initgroups('non-exist')
+			await self.sqlite_db.getgrouplist('non-exist')
 
 	async def test_export_passwd(self):
 		assert 'bob:x:5001:5001:Bob\'s Account:/home/bob:/usr/bin/bash' in (await self.sqlite_db.getpwnam('bob')).to_passwd()

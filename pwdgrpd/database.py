@@ -19,7 +19,7 @@ class Database:
 	async def getgrgid(self, gid: int) -> GrpEntry: ...
 	async def getpwall(self) -> List[PwdEntry]: ...
 	async def getgrall(self) -> List[GrpEntry]: ...
-	async def initgroups(self, nam: str) -> List[GrpRef]: ...
+	async def getgrouplist(self, nam: str) -> List[GrpRef]: ...
 	async def close(self) -> None: ...
 
 class SqlDriver:
@@ -132,7 +132,7 @@ class FileDatabase(Database, BaseModel):
 	async def getgrall(self) -> List[GrpEntry]:
 		return self.grp
 
-	async def initgroups(self, nam: str) -> List[GrpRef]:
+	async def getgrouplist(self, nam: str) -> List[GrpRef]:
 		if nam not in self.member_of:
 			raise EntryNotFound
 		return self.member_of[nam]
@@ -248,7 +248,7 @@ ORDER BY g.gid ASC
 		''')
 		return [GrpEntry.model_validate(i) for i in r]
 
-	async def initgroups(self, nam: str) -> List[GrpRef]:
+	async def getgrouplist(self, nam: str) -> List[GrpRef]:
 		if await self.driver.fetch1(f'SELECT 1 FROM users AS u where u.name = {self.driver.placeholder}', nam) is None:
 			raise EntryNotFound
 		r = await self.driver.fetchn(f'''

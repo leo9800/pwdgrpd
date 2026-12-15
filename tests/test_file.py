@@ -87,16 +87,16 @@ class TestFile(object):
 		assert set([i.gr_name for i in g2]) == set(['alice', 'bob', 'malloy', 'eve', 'foo', 'bar', 'boo'])
 
 	async def test_initgroups(self):
-		m1 = await self.filedb.initgroups('alice')
-		m2 = await self.jsondb.initgroups('alice')
+		m1 = await self.filedb.getgrouplist('alice')
+		m2 = await self.jsondb.getgrouplist('alice')
 		assert set([i.gr_name for i in m1]) == set(['foo', 'boo'])
 		assert set([i.gr_name for i in m2]) == set(['foo', 'boo'])
 
 	async def test_initgroups_nonexist(self):
 		with pytest.raises(EntryNotFound):
-			await self.filedb.initgroups('non-exist')
+			await self.filedb.getgrouplist('non-exist')
 		with pytest.raises(EntryNotFound):
-			await self.jsondb.initgroups('non-exist')
+			await self.jsondb.getgrouplist('non-exist')
 
 	async def test_export_passwd(self):
 		assert 'bob:x:5001:5001:Bob\'s Account:/home/bob:/usr/bin/bash' in (await self.filedb.getpwnam('bob')).to_passwd()

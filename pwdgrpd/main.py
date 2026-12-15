@@ -68,10 +68,11 @@ async def getgrgid(gid: Annotated[int, Path()], t: ret_type = 'json') -> GrpEntr
 	except EntryNotFound: raise HTTPException(status.HTTP_404_NOT_FOUND, f'no group with gid {gid} found')
 	else: return PlainTextResponse(r.to_group()) if t == 'raw' else r
 
-@app.get('/initgroups/{name}', summary='Get additional groups names by user name', response_model=List[int] | List[str] | str)
-async def initgroups(name: Annotated[str, Path()], t: ret_type = 'json', b: Annotated[Literal['nam', 'gid'], Query()] = 'nam') -> List[int] | List[str] | PlainTextResponse:
+@app.get('/getgrouplist/{name}', summary='Get additional groups names by user name', response_model=List[int] | List[str] | str)
+@app.get('/initgroups/{name}', summary='Get additional groups names by user name', response_model=List[int] | List[str] | str, deprecated=True)
+async def getgrouplist(name: Annotated[str, Path()], t: ret_type = 'json', b: Annotated[Literal['nam', 'gid'], Query()] = 'nam') -> List[int] | List[str] | PlainTextResponse:
 	try:
-		r = [i.gr_name for i in await db.initgroups(name)] if b == 'nam' else [i.gr_gid for i in await db.initgroups(name)]
+		r = [i.gr_name for i in await db.getgrouplist(name)] if b == 'nam' else [i.gr_gid for i in await db.getgrouplist(name)]
 		return PlainTextResponse(','.join([str(i) for i in r])) if t == 'raw' else r
 	except Exception as e: raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
 
